@@ -200,6 +200,19 @@ const VI={pc:PCLIST.map(idxK)},VT={pc:"Plan de choque"};
 DSP_IDS.forEach(id=>{VI[id]=SALAS[id].items.map(([k])=>idxK(k));VT[id]=SALAS[id].titulo.replace("Despiece · ","");delete SALAS[id]});
 Object.assign(SALAS.despiece,{sub:"Plan de choque, líneas y libre",nota:"179 matrículas · 185 elementos",items:ALLITEMS,raya:[],otras:true});
 VT.libre="Libre";
+/* ===== Revisión de cintas: la sala dividida en 3 partes; solo cintas y solo número de incidencias ===== */
+const CP_PARTES={cp1:{t:"Parte 1",d:"Chuleteros + Paleta vieja",l:["dsp_chul","dsp_pvieja"]},
+  cp2:{t:"Parte 2",d:"Corte primario + Panceta + Aguja",l:["dsp_corte","dsp_panc","dsp_aguja"]},
+  cp3:{t:"Parte 3",d:"Jamones + Paleta nueva",l:["dsp_jam","dsp_pnueva"]}};
+/* Lo que NO es cinta (por ahora fuera de esta revisión; se irá incorporando quitándolo de esta lista) */
+const FUERA_CINTAS=new Set(["REI 106","BAS 124","RED 106","BAS 125","DEB 106","COS 101","CES 100","COS 102","DEC 110","BAS 123","DEB 105","BAS 122","DEC 129","DEC 127","BAS 116","DTM 220","DEC 102","DEB 104","DTM 103","DEC 108","BAS 119","DEB 103","BAS 121","TRA 151","TRA 135","TRA 136","DEC 126","FOS 100","DEC 128","DEB 102","ASP 100","LAS 100","SC0100","SIE 106","DEC 130","DEB 101","EMP 101","DEC 101","EMP 100","BAS 102","DIV 110","DIV 109","RAY 100","GIB 100","BAS 101","DIV 108","DEB 100","GIB 101","EFA 501","RAY 101","TRA 140","TRA 101","SIE 105","SNK 103","BAS 112","SNK 102","BAS 106","SNK 101"]);
+/* Cintas que pasan de una parte a otra para igualar el reparto (van al principio de la parte que las recibe) */
+const CP_MOVER={cp2:["TBM 150","TBM 153","TBM 166","TCI 105","TRI 105"],cp3:["TBL 121","TBL 162","TBM 169","TBL 127","TBM 018"]};
+const CP_MOVIDAS=new Set(Object.values(CP_MOVER).flat());
+Object.entries(CP_PARTES).forEach(([id,q])=>{VI[id]=[...(CP_MOVER[id]||[]).map(idxK),...q.l.flatMap(l=>VI[l]).filter(i=>!FUERA_CINTAS.has(ALLITEMS[i][0])&&!CP_MOVIDAS.has(ALLITEMS[i][0]))];VT[id]=q.t});
+const esCintas=()=>!!(S&&S.sala==="despiece"&&S.modo==="cintas");
+const numC=r=>r.t==="ok"?"0":r.many?"Incontables":String(r.cnt);
+const partesTxt=()=>Object.entries(CP_PARTES).filter(([id])=>VI[id].some(i=>S.res[ALLITEMS[i][0]])).map(([id,q])=>q.t+" ("+q.d+")").join(" · ");
 const vidx=()=>{const v=S&&S.vista;return SALA_ID==='despiece'&&v&&VI[v]?VI[v]:ITEMS.map((x,i)=>i)};
 const esLibre=()=>!!(SALAS[SALA_ID]&&SALAS[SALA_ID].libre)||(S&&S.vista==="libre");
 const pcDe=c=>PCEXP.has(c);
@@ -250,7 +263,7 @@ const done=()=>ITEMS.filter(([c])=>S.res[c]).length;
 const doneV=()=>vidx().filter(i=>S.res[ITEMS[i][0]]).length;
 const nextPending=from=>{const V=vidx(),p=V.indexOf(from);for(let k=1;k<=V.length;k++){const i=V[(p+k)%V.length];if(!S.res[ITEMS[i][0]])return i}return -1};
 const isInc=r=>r&&(r.t==="num"||(r.t==="ok"&&r.obs));
-const n=r=>!r||r.t==="notoca"||r.t==="noexiste"?"":r.t==="ok"?"0":r.many?"muchos":String(r.cnt);
+const n=r=>!r||r.t==="notoca"||r.t==="noexiste"?"":r.t==="ok"?"0":r.many?(esCintas()?"incontables":"muchos"):String(r.cnt);
 function fechaISO(){const [d,m,y]=S.fecha.split("/");return `${y}-${m.padStart(2,"0")}-${d.padStart(2,"0")}`}
 const nombreFoto=(c,slot=1)=>`${fechaISO()}_${SALA_CORTO}_${c.replace(/^OTRA@(\w+)$/,(m,id)=>"Otra"+((S.otras||[]).findIndex(o=>o.id===id)+1)).replace(/\s*·\s*/g,"-").replace(/[^\w-]/g,"")}-${slot}.jpg`;
 const k2=c=>c+"#2"; /* clave de la segunda foto */
@@ -272,6 +285,7 @@ function quitarPunto(i){const c=ITEMS[S.idx][0],r=S.res[c];if(!r||!r.pts)return;
   save();render()}
 function txt(r,code){
   if(!r)return "";
+  if(esCintas()&&(r.t==="ok"||r.t==="num"))return r.t==="ok"?"0 incidencias":r.many?"incontables":(r.cnt===1?"1 incidencia":r.cnt+" incidencias");
   if(r.t==="notoca")return "no toca";
   if(r.t==="noexiste")return "no existe";
   if(r.pts)return r.pts.map(ptxt).join(" · ");
@@ -315,9 +329,12 @@ function render(){
   <div class="bar"><i style="width:${d/NV*100}%"></i></div>
   <div class="meta">${d} de ${NV} apuntados${S.vista?` · hoy en total ${done()}`:""}</div>`;
   if(ui.last){h+=`<div class="confirm">${ui.last}</div>`;
-    if(ui.lastCode&&!FOTOS[ui.lastCode]&&!ui.mode)h+=fotoBtn(ui.lastCode,"Foto de "+(ui.lastLab||ui.lastCode));
-    if(ui.lastCode&&FOTOS[ui.lastCode]&&!FOTOS[k2(ui.lastCode)]&&!ui.mode)h+=fotoBtn(ui.lastCode,"Segunda foto de "+(ui.lastLab||ui.lastCode),2)}
+    if(!esCintas()&&ui.lastCode&&!FOTOS[ui.lastCode]&&!ui.mode)h+=fotoBtn(ui.lastCode,"Foto de "+(ui.lastLab||ui.lastCode));
+    if(!esCintas()&&ui.lastCode&&FOTOS[ui.lastCode]&&!FOTOS[k2(ui.lastCode)]&&!ui.mode)h+=fotoBtn(ui.lastCode,"Segunda foto de "+(ui.lastLab||ui.lastCode),2)}
   const libre=esLibre(), oculto=libre&&!ui.sel;
+  if(esCintas())h+=`<div class="card"><span class="lbl">Ir a una matrícula</span>
+    <div class="row"><input id="mat" type="text" autocapitalize="characters" autocomplete="off" placeholder="Ej.: TBM 172" value="${esc(ui.mat||"")}" oninput="ui.mat=this.value" onkeydown="if(event.key==='Enter')buscarMatC()">
+    <button class="primary" onclick="buscarMatC()">Ir</button></div></div>`;
   if(libre)h+=`<div class="card"><span class="lbl">Matrícula que dictas</span>
     <div class="row"><input id="mat" type="text" autocapitalize="characters" autocomplete="off" placeholder="Ej.: DAC12" value="${esc(ui.mat||"")}" oninput="ui.mat=this.value" onkeydown="if(event.key==='Enter')buscarMat()">
     <button class="primary" onclick="buscarMat()">Ir</button></div></div>`;
@@ -329,9 +346,10 @@ function render(){
     ${r&&r.pts?r.pts.map((p,i)=>`<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="note" style="min-width:0">${i+1}. ${esc(ptxt(p))}</span><button class="ghost" onclick="quitarPunto(${i})" aria-label="Quitar punto">✕</button></div>${fotosDe(pkey(code,p)).map(f=>`<div class="row"><img class="thumb" src="${f.url}" alt="Foto ${f.slot}"><button class="ghost" onclick="quitarFoto('${esc(pkey(code,p))}',${f.slot})">Quitar foto ${f.slot}</button></div>`).join("")}${!FOTOS[pkey(code,p)]?fotoBtn(pkey(code,p),"Foto del punto "+(i+1)):(!FOTOS[k2(pkey(code,p))]?fotoBtn(pkey(code,p),"Segunda foto del punto "+(i+1),2):"")}`).join(""):""}
     ${isInc(r)&&!r.pts?fotosDe(code).map(p=>`<div class="row"><img class="thumb" src="${p.url}" alt="Foto ${p.slot} de ${esc(code)}"><button class="ghost" onclick="quitarFoto('${esc(code)}',${p.slot})">Quitar foto ${p.slot}</button></div>`).join(""):""}
     </div>`;
-  if(isInc(r)&&!r.pts&&!FOTOS[code]&&ui.lastCode!==code&&!ui.mode)h+=fotoBtn(code,"Añadir foto a "+code);
-  if(isInc(r)&&!r.pts&&FOTOS[code]&&!FOTOS[k2(code)]&&ui.lastCode!==code&&!ui.mode)h+=fotoBtn(code,"Añadir segunda foto a "+code,2);
-  if(!ui.mode){h+=`
+  if(!esCintas()&&isInc(r)&&!r.pts&&!FOTOS[code]&&ui.lastCode!==code&&!ui.mode)h+=fotoBtn(code,"Añadir foto a "+code);
+  if(!esCintas()&&isInc(r)&&!r.pts&&FOTOS[code]&&!FOTOS[k2(code)]&&ui.lastCode!==code&&!ui.mode)h+=fotoBtn(code,"Añadir segunda foto a "+code,2);
+  if(esCintas())h+=cintasBox();
+  else if(!ui.mode){h+=`
     <button class="okb" onclick="put({t:'ok'})">0 · Limpio</button>
     <div class="grid2"><button onclick="ui.mode='num';render()">Restos</button>
       <button onclick="ui.mode='obs';render()">Observación</button>
@@ -347,12 +365,22 @@ function render(){
   h+=`<div class="grid2"><button class="ghost" onclick="S.list=!S.list;save();render()">${S.list?"Ocultar lista":"Ver lista"}</button>
       <button class="ghost" onclick="faltan()">Las que faltan</button></div>`;
   if(S.list)h+=`<div class="list">${V.map(i=>{const [c,nm]=ITEMS[i],rr=S.res[c];
-      const ft=isInc(rr)?(FOTOS[c]?" · 📷":" · sin foto"):"";
+      const ft=esCintas()?"":isInc(rr)?(FOTOS[c]?" · 📷":" · sin foto"):"";
       return `<button class="li ${isInc(rr)?"inc":""} ${i===S.idx?"cur":""}" onclick="jump(${i})"><span>${esc(c)}${nm?" · "+esc(nm):""}</span><span class="r">${rr?esc(txt(rr))+ft:"pendiente"}</span></button>`}).join("")}</div>`;
   h+=`<button class="primary" onclick="fin()">Fin de revisión</button>`;
   a.innerHTML=h;mapaInit();
 }
 
+function cintasBox(){const q=nextPending(S.idx);
+  return `<button class="okb" onclick="put({t:'ok'})">0 · Limpio</button>
+    <div class="panel"><span class="lbl">Número de incidencias</span>
+    <div class="row" style="justify-content:center"><div class="step"><button onclick="ui.cnt=Math.max(1,ui.cnt-1);render()" aria-label="Menos">−</button>
+      <input class="num" id="ncnt" type="number" inputmode="numeric" min="1" step="1" value="${ui.cnt}" oninput="ui.cnt=Math.max(1,parseInt(this.value)||1)" style="width:96px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);padding:6px 0" aria-label="Número de incidencias">
+      <button onclick="ui.cnt=ui.cnt+1;render()" aria-label="Más">+</button></div></div>
+    <button class="primary" onclick="put({t:'num',cnt:ui.cnt,many:false,size:'',unit:'mm',obs:''})">Guardar ${ui.cnt} ${ui.cnt===1?"incidencia":"incidencias"}</button>
+    <button onclick="put({t:'num',cnt:1,many:true,size:'',unit:'mm',obs:''})">Incontables · demasiadas para contar</button></div>
+    <div class="grid2"><button class="ghost" onclick="go(-1)">← Anterior</button><button class="ghost" onclick="go(1)">Saltar →</button></div>
+    ${q>=0&&q!==S.idx?`<div class="sig">→ Siguiente: <b>${esc(ITEMS[q][0])}</b>${ITEMS[q][1]?" · "+esc(ITEMS[q][1]):""}</div>`:""}`}
 function panel(){
   if(ui.mode==="lado")return `<div class="panel"><span class="lbl">${esc(ITEMS[S.idx][0])} sale dos veces en el plano. ¿En cuál?</span>
     <div class="grid2"><button onclick="put({...ui.rPend,lado:'izq'})">Izquierda del plano</button>
@@ -387,6 +415,15 @@ function panel(){
     <button class="primary" onclick="${esLinea(ITEMS[S.idx][0])?"putPunto":"put"}({t:'num',cnt:ui.cnt,many:ui.many,size:ui.size.trim(),unit:ui.unit,obs:ui.obs.trim()})">Guardar</button></div></div>`;
 }
 
+function buscarMatC(){const norm=x=>String(x).toUpperCase().replace(/[^A-Z0-9]/g,"");
+  const v=norm(ui.mat||"");if(!v)return;const V=vidx();
+  let m=V.filter(i=>norm(ITEMS[i][0])===v);if(!m.length)m=V.filter(i=>norm(ITEMS[i][0]).startsWith(v));
+  const q=(ui.mat||"").trim();ui.lastCode=null;
+  if(!m.length){const o=Object.keys(CP_PARTES).filter(id=>id!==S.vista&&VI[id].some(i=>norm(ITEMS[i][0]).startsWith(v)));
+    ui.last=o.length?`<b>${esc(q)}</b>: no es de esta parte, está en ${o.map(id=>CP_PARTES[id].t).join(" / ")}`:`<b>${esc(q)}</b>: no está en las cintas de esta revisión`;render();return}
+  if(m.length>1){ui.last=`<b>${esc(q)}</b>: hay ${m.length}, elige:<br>`+m.slice(0,10).map(i=>`<button class="ghost" onclick="jump(${i})">${esc(ITEMS[i][0])}</button>`).join(" ")+(m.length>10?"<br>Escribe más letras o números.":"");render();return}
+  const i=m[0],c=ITEMS[i][0];ui.last=S.res[c]?`<b>${esc(c)}</b> ya estaba apuntada: ${esc(txt(S.res[c]))} · si la guardas, se cambia`:"";
+  S.idx=i;ui.sel=true;ui.mat="";save();render();window.scrollTo(0,0)}
 function buscarMat(){const norm=x=>String(x).toUpperCase().replace(/[^A-Z0-9]/g,"");
   const v=norm(ui.mat||"");if(!v)return;
   let m=ITEMS.map((x,i)=>i).filter(i=>norm(ITEMS[i][0])===v);
@@ -398,7 +435,7 @@ function buscarMat(){const norm=x=>String(x).toUpperCase().replace(/[^A-Z0-9]/g,
   S.idx=i;ui.sel=true;ui.mat="";save();render();window.scrollTo(0,0)}
 function cancel(){ui={...ui,junto:"",mode:null,cnt:1,many:false,size:"",obs:"",otraTxt:"",otraJunto:""};render()}
 /* otras incidencias: sin matrícula (solo salas con otras:true); con flecha solo si se indica junto a qué están */
-const conOtras=()=>!!(SALAS[SALA_ID]&&SALAS[SALA_ID].otras);
+const conOtras=()=>!!(SALAS[SALA_ID]&&SALAS[SALA_ID].otras)&&!esCintas();
 function guardarOtra(){const t=ui.otraTxt.trim();if(!t)return;S.otras=S.otras||[];const oid=Date.now().toString(36);S.otras.push({t,j:ui.otraJunto||"",id:oid});
   ui.last=`<b>Otra incidencia: ${esc(t)}</b>${ui.otraJunto?" · junto a "+esc(ui.otraJunto):" · sin flecha"}<br>Van ${S.otras.length} ${S.otras.length===1?"otra":"otras"}`;
   ui.lastCode="OTRA@"+oid;ui.lastLab="Otra: "+t;save();cancel();window.scrollTo(0,0)}
@@ -415,8 +452,8 @@ function put(r){
   if(CFG.dup&&CFG.dup[code]&&isInc(r)&&!r.lado){ui.rPend=r;ui.mode='lado';render();return}S.res[code]=r;
   if(!isInc(r))limpiarFotos(code);else if(!r.pts)Object.keys(FOTOS).filter(k=>k.startsWith(code+"@")).forEach(borrarFoto)
   const libre=esLibre();const nx=libre?-1:nextPending(S.idx), d=done(), dv=doneV(), nv=vidx().length;
-  const ft=isInc(r)?(FOTOS[code]?" · 📷 foto hecha":" · sin foto"):"";
-  ui.lastCode=isInc(r)?code:null;ui.lastLab="";
+  const ft=esCintas()?"":isInc(r)?(FOTOS[code]?" · 📷 foto hecha":" · sin foto"):"";
+  ui.lastCode=isInc(r)&&!esCintas()?code:null;ui.lastLab="";
   ui.last=`<b>${esc(code)}: ${esc(txt(r))}</b>${ft}<br>Van ${S.vista?dv+" de "+nv:d+" de "+ITEMS.length}`+(libre?``:nx>=0?` · Siguiente: ${esc(ITEMS[nx][0])}${ITEMS[nx][1]?" · "+esc(ITEMS[nx][1]):""}`:" · ¡Todos apuntados!");
   if(nx>=0)S.idx=nx;
   ui.sel=false;ui.mat="";save();cancel();window.scrollTo(0,0);
@@ -464,30 +501,37 @@ function renderInicio(a){
       <button class="primary" onclick="ui.view='rev';render();window.scrollTo(0,0)">${S.fin?"Ver resultados":"Continuar"} →</button></div>`}
   h+=`<span class="lbl">Salas</span><div class="salas">${Object.entries(SALAS).filter(([id,z])=>!z.oculta).map(([id,z])=>`
       <button class="sala" onclick="${id==='despiece'?"ui.view='desp';render()":"elegir('"+id+"')"}">${ICONOS[id]||""}<span class="t">${esc(z.titulo.split(" · ")[0])}</span>
-        <span class="d">${id==='despiece'?"Plan de choque y 7 líneas":esc(z.sub)+" · "+z.items.length}</span>
+        <span class="d">${id==='despiece'?"Revisión de cintas, Plan de choque y 7 líneas":esc(z.sub)+" · "+z.items.length}</span>
         <span class="d" style="font-weight:400">${ult[id]?"Última: "+esc(ult[id]):"Sin revisiones"}</span></button>`).join("")}</div>
     ${PROXIMAMENTE.length?`<span class="lbl">Próximamente</span><div class="prox">${PROXIMAMENTE.map(p=>`<span>${p}</span>`).join("")}</div>`:""}`;
   a.innerHTML=h;
 }
 
 function verDesp(v,force){
+  const cp=/^cp\d$/.test(v);
+  if(S&&!S.fin&&S.sala==="despiece"&&(S.modo==="cintas")!==cp)return; /* no se mezclan los dos tipos de revisión */
   if(S&&!S.fin&&S.sala!=="despiece"&&!force){ui.pend="despiece";ui.pendV=v;render();window.scrollTo(0,0);return}
-  if(!S||S.fin||S.sala!=="despiece"){start("despiece");S.v=2}
+  if(!S||S.fin||S.sala!=="despiece"){start("despiece");S.v=2;if(cp){S.modo="cintas";S.list=true}}
   S.vista=v;ui.pend=null;ui.view="rev";ui.mode=null;ui.last="";ui.lastCode=null;ui.mat="";
   if(v==="libre"){ui.sel=false}else{ui.sel=true;const V=vidx(),pv=S.pos&&S.pos[v];const q=pv!=null&&V.includes(pv)?pv:V.find(i=>!S.res[ITEMS[i][0]]);S.idx=q!=null?q:V[0]}
   save();render();window.scrollTo(0,0)}
 function renderDesp(a){
-  const act=S&&S.sala==="despiece"&&!S.fin;
+  const act=S&&S.sala==="despiece"&&!S.fin, cm=act&&S.modo==="cintas", norm=act&&!cm;
   const cnt=id=>{const V=VI[id];return act?`${V.filter(i=>S.res[ITEMS[i][0]]).length} de ${V.length}`:`${V.length}`};
   let h=`<button class="ghost" style="align-self:flex-start" onclick="ui.view='inicio';render()">← Inicio</button>
    <div><h1 class="hola">Despiece</h1><p class="sub">${act?`Revisión de hoy · inicio ${S.ini} · ${done()} apuntadas`:"Elige qué vas a revisar"}</p></div>
    ${ui.pend&&S&&!S.fin?`<div class="aviso"><b>Tienes ${esc(TITULO)} a medias</b><span class="note">Si empiezas Despiece, se borra la revisión a medias y sus fotos.</span>
    <div class="grid2"><button onclick="ui.pend=null;render()">Cancelar</button><button class="primary" onclick="verDesp('${ui.pendV||"pc"}',true)">Empezar Despiece</button></div></div>`:""}
-   <div class="dsp"><button class="opt pc" onclick="verDesp('pc')"><span style="display:flex;justify-content:space-between;align-items:center;gap:10px"><b style="font-size:22px">Plan de choque</b><span class="pcn">${cnt("pc")}</span></span><span class="note" style="font-weight:400">Revisión preferente · cintas activas</span></button>
+   <div class="dsp">
+   <span class="lbl">Revisión de cintas · la sala en 3 partes</span>
+   ${norm?`<span class="note">Tienes una revisión de Despiece empezada. Termínala con “Fin de revisión” para poder hacer la de cintas.</span>`:""}
+   ${Object.entries(CP_PARTES).map(([id,q])=>`<button class="opt pc" ${norm?`disabled style="opacity:.45"`:""} onclick="verDesp('${id}')"><span style="display:flex;justify-content:space-between;align-items:center;gap:10px"><b style="font-size:22px">${esc(q.t)}</b><span class="pcn">${cnt(id)}</span></span><span class="note" style="font-weight:400">${esc(q.d)}</span></button>`).join("")}
+   ${cm?"":`<span class="lbl" style="margin-top:10px">Revisión completa</span>
+   
    <button class="opt" style="border-style:dashed" onclick="verDesp('libre')"><b>Libre</b><span class="c">cualquier matrícula</span></button>
-   <span class="lbl" style="margin-top:6px">Líneas</span>`;
-  DSP_IDS.forEach(id=>{h+=`<button class="opt" onclick="verDesp('${id}')"><b>${esc(VT[id])}</b><span class="c">${cnt(id)}</span></button>`});
-  h+=`</div>${act?`<button class="primary" onclick="fin()">Fin de revisión de Despiece</button>`:""}<span class="note">Todo lo que apuntes hoy va a un único Excel, un único correo y un único plano.</span>`;
+   <span class="lbl" style="margin-top:6px">Líneas</span>
+   ${DSP_IDS.map(id=>`<button class="opt" onclick="verDesp('${id}')"><b>${esc(VT[id])}</b><span class="c">${cnt(id)}</span></button>`).join("")}`}
+   </div>${act?`<button class="primary" onclick="fin()">Fin de revisión de Despiece</button>`:""}<span class="note">${cm?"Apuntas solo el número de incidencias de cada cinta. Sale un Excel, un correo y un plano con los números.":"Todo lo que apuntes hoy va a un único Excel, un único correo y un único plano."}</span>`;
   a.innerHTML=h}
 
 /* ---------- plano movible ---------- */
@@ -537,23 +581,23 @@ function renderFin(a){
   const excel=ITEMS.filter(([c])=>SALA_ID!=="despiece"||S.res[c]).map(([c])=>`${c}\t${n(S.res[c])}`).concat(RAYA.map(c=>`${c}\t—`)).join("\n");
   const inc=ITEMS.filter(([c])=>isInc(S.res[c]));
   const total=ITEMS.reduce((s,[c])=>{const r=S.res[c];return s+(r&&r.t==="num"&&!r.many?r.cnt:0)},0);
-  const correo=`Revisión de limpieza · ${SALA}\nFecha: ${S.fecha} · Inicio: ${S.ini} · Final: ${S.fin}\nRealizado por: ${S.nombre||NOMBRE}\n\n`+
+  const correo=`Revisión de limpieza · ${SALA}${esCintas()?" · Revisión de cintas"+(partesTxt()?" · "+partesTxt():""):""}\nFecha: ${S.fecha} · Inicio: ${S.ini} · Final: ${S.fin}\nRealizado por: ${S.nombre||NOMBRE}\n\n`+
     ITEMS.filter(([c])=>SALA_ID!=="despiece"||S.res[c]).map(([c,nm])=>`${c}${nm?` (${nm})`:""}: ${S.res[c]?txt(S.res[c]):"sin apuntar"}`).join("\n")+
     ``+(RAYA.length&&RAYATXT?"\n\n"+RAYATXT:"")+
     ((S.otras||[]).length?"\n\nOTRAS INCIDENCIAS:\n"+S.otras.map(o=>"- "+o.t+(o.j?" (junto a "+o.j+")":"")).join("\n"):"");
-  const pend=SALA_ID==="despiece"?0:ITEMS.filter(([c])=>!S.res[c]).length, sf=sinFoto();
-  const conFoto=inc.flatMap(([c])=>fotosItem(c)).concat(fotosOtras());
+  const pend=SALA_ID==="despiece"?0:ITEMS.filter(([c])=>!S.res[c]).length, sf=esCintas()?[]:sinFoto();
+  const conFoto=esCintas()?[]:inc.flatMap(([c])=>fotosItem(c)).concat(fotosOtras());
   a.innerHTML=`<button class="ghost" style="align-self:flex-start" onclick="ui.view='inicio';render()">← Inicio</button><div class="head"><h2>Fin · ${TITULO}</h2><span class="meta">${S.fecha} · ${S.ini}–${S.fin}</span></div>
     ${pend?`<div class="warnbox">Quedan ${pend} sin apuntar. <button class="ghost" onclick="reabrir()">Volver a la revisión</button></div>`:""}
     ${sf.length?`<div class="warnbox miss"><b>${sf.length} ${sf.length===1?"incidencia sin foto":"incidencias sin foto"}</b>
       <span class="note">Aún estás en la sala: si quieres, hazlas ahora.</span>
       ${sf.map(k=>fotoBtn(k,labDe(k))).join("")}</div>`:""}
     <div class="card"><span class="lbl">Resumen</span>
-      <div class="name">${inc.length} elementos con incidencia · ${total} restos contados</div>
+      <div class="name">${inc.length} elementos con incidencia · ${total} ${esCintas()?"incidencias"+(inc.filter(([c])=>S.res[c].many).length?" + "+inc.filter(([c])=>S.res[c].many).length+" con incontables":""):"restos contados"}</div>
       ${inc.map(([c])=>`<span class="note"><b>${esc(c)}</b>: ${esc(txt(S.res[c]))}${fotosItem(c).length?" · 📷"+fotosItem(c).length:""}</span>`).join("")}</div>
     ${otrasCard()}
-    <div class="head"><span class="lbl">Fotos de incidencias (${conFoto.length})</span></div>
-    ${conFoto.length?`<div class="gal">${conFoto.map(p=>`<figure><img src="${p.url}" alt="Foto ${p.slot} de ${esc(p.c)}">
+    ${esCintas()?"":`<div class="head"><span class="lbl">Fotos de incidencias (${conFoto.length})</span></div>`}
+    ${esCintas()?"":conFoto.length?`<div class="gal">${conFoto.map(p=>`<figure><img src="${p.url}" alt="Foto ${p.slot} de ${esc(p.c)}">
         <figcaption><b>${esc(/^OTRA@/.test(p.c)?"Otra":p.c)}</b><span>${esc(p.lab)}</span><span class="note">${esc(nombreFoto(p.c,p.slot))}</span></figcaption>
         <button onclick="bajarUna('${esc(p.c)}',${p.slot},this)">Guardar foto</button></figure>`).join("")}</div>
       <button onclick="bajarZip(this)">Guardar todas (zip)</button>
@@ -566,7 +610,7 @@ function renderFin(a){
     <div class="card"><span class="lbl">Plano relleno</span>
       <label class="lbl" for="tq">Responsable TQ (si lo sabes)</label>
       <input id="tq" type="text" value="${esc(S.tq||"")}" oninput="S.tq=this.value;save()" placeholder="En blanco si no">
-      <span class="note">Cabecera, listado, textos azules con flecha y, detrás, las fotos de las incidencias.</span>
+      <span class="note">${esCintas()?"Cabecera, listado y el número de incidencias junto a cada cinta.":"Cabecera, listado, textos azules con flecha y, detrás, las fotos de las incidencias."}</span>
       <button class="primary" onclick="bajarPlano(this)">Guardar plano PDF</button></div>
     <div class="grid2"><button class="ghost" onclick="reabrir()">Volver a editar</button>
       <button class="ghost" onclick="nueva()">Nueva revisión</button></div>`;
@@ -874,16 +918,19 @@ async function genPlano(){
   // cabecera
   [S.fecha,S.ini,S.fin,S.nombre||NOMBRE,S.tq||""].forEach((v,i)=>{const h=CFG.hdr||{x:145,y0:25,pitch:15.5,fs:9};if(v)txtAt(v,h.x,h.y0+i*h.pitch,h.fs,F,AZUL)});
   // listado
+  const tp=(r,c)=>esCintas()&&(r.t==="ok"||r.t==="num")?numC(r):txt(r,c);
+  if(esCintas()){const h=CFG.hdr||{x:76.9,y0:25.9,pitch:18.52,fs:5.6};let lt=wa("Revisión de cintas · "+(partesTxt()||"")),fs=h.fs*1.05;
+    while(F.widthOfTextAtSize(lt,fs)>330&&fs>3)fs-=0.2;txtAt(lt,18,h.y0+5*h.pitch,fs,F,AZUL)}
   const nombres={...Object.fromEntries(ITEMS),...(CFG.lnames||{})};
   if(CFG.lines)CFG.lines.forEach(([cs,lx,ly,rm])=>{
-    const parts=cs.map(c=>{const r=S.res[c];if(!r||!(isInc(r)||r.t==="ok"))return "";const t=txt(r,1);const m=c.match(/\(([^)]*)\)/);return (cs.length>1&&m?m[1]+": ":"")+t}).filter(Boolean);
+    const parts=cs.map(c=>{const r=S.res[c];if(!r||!(isInc(r)||r.t==="ok"))return "";const t=tp(r,1);const m=c.match(/\(([^)]*)\)/);return (cs.length>1&&m?m[1]+": ":"")+t}).filter(Boolean);
     if(!parts.length)return;let fs=CFG.lfs,t=wa(parts.join(" · "));
     while(F.widthOfTextAtSize(t,fs)>(rm||CFG.lroom)&&fs>3.6)fs-=0.2;
     while(F.widthOfTextAtSize(t,fs)>(rm||CFG.lroom)&&t.length>4)t=t.slice(0,-2)+"…";
     txtAt(t,lx,ly,fs,F,AZUL)});
   CFG.list.forEach((c,i)=>{
     const y=(CFG.y0||58)+i*CFG.pitch, raya=RAYA.includes(c);
-    const v=raya?"—":(S.res[c]?(isInc(S.res[c])||S.res[c].t==="ok"?txt(S.res[c]):""):"");
+    const v=raya?"—":(S.res[c]?(isInc(S.res[c])||S.res[c].t==="ok"?tp(S.res[c]):""):"");
     if(!v)return;
     const nameEnd=CFG.LX+66+(nombres[c]?FR.widthOfTextAtSize(wa(nombres[c]),6.6):60);
     const room=DW-22-nameEnd-6;let fs=6.6,t=wa(v);
@@ -898,7 +945,7 @@ async function genPlano(){
     if(r.pts&&CFG.lineY)return r.pts.map(p=>{let at;const a=p.j&&CFG.pos[p.j];
       if(a){const tr=CFG.tramos.find(t=>a[1]>=t[0]&&a[1]<t[1])||CFG.tramos[0];at=[Math.max(90,Math.min(990,a[0])),tr[2]+CFG.lineY[c]]}
       return {code:c,text:wa((NOMLIN[c]||c)+": "+ptxt(p).replace(/ junto a .*$/,"")),at}});
-    return [{code:c,text:wa(txt(r,1)),at:d&&r.lado?d[r.lado]:undefined}]});
+    return [{code:c,text:wa(tp(r,1)),at:d&&r.lado?d[r.lado]:undefined}]});
   // otras incidencias: recuadro azul a la derecha, debajo del listado; con flecha solo si se dijo junto a qué
   const otras=S.otras||[];
   otras.forEach((o,i)=>{const a=o.j&&CFG.pos[o.j];if(a)notas.push({code:o.j,text:wa(CFG.otrasBox?"Otra: "+o.t:"Otra "+(i+1)),at:[a[0],a[1]+6*notas.filter(n=>n.code===o.j).length]})});
